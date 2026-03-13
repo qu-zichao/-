@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Outlier · 抽奖</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Noto+Serif+SC:wght@700;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0a0a;
+  --red: #e8341a;
+  --white: #f5f5f0;
+  --muted: rgba(245,245,240,0.35);
+  --border: rgba(245,245,240,0.1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body { background: var(--bg); color: var(--white); font-family: 'Space Mono', monospace; }
+
+/* SVG background illustrations */
+#bg-svg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+
+/* Scanline overlay */
+body::after {
+  content: '';
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+}
+
+.app { position: relative; z-index: 2; height: 100vh; display: grid; grid-template-rows: auto 1fr; }
+
+/* Header */
+header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 1.2rem 2.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand-mark {
+  width: 28px; height: 28px;
+  border: 1.5px solid var(--white);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700; letter-spacing: -0.05em;
+}
+.brand-name { font-size: 12px; letter-spacing: 0.15em; color: var(--white); }
+.brand-name em { color: var(--red); font-style: normal; }
+.tagline { font-size: 10px; color: var(--muted); letter-spacing: 0.06em; font-style: italic; }
+
+/* Main */
+main { display: grid; grid-template-columns: 300px 1fr; overflow: hidden; transition: grid-template-columns 0.35s cubic-bezier(0.4,0,0.2,1); position: relative; }
+main.collapsed { grid-template-columns: 0px 1fr; }
+
+/* Panel */
+.panel {
+  border-right: 1px solid var(--border);
+  padding: 1.8rem 1.5rem;
+  display: flex; flex-direction: column; gap: 1.4rem;
+  overflow-y: auto; overflow-x: hidden;
+  transition: padding 0.35s, opacity 0.25s;
+}
+main.collapsed .panel { padding: 0; opacity: 0; pointer-events: none; }
+
+/* Toggle button */
+.panel-toggle {
+  position: absolute;
+  top: 50%; transform: translateY(-50%);
+  left: 300px;
+  width: 20px; height: 48px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 10;
+  transition: left 0.35s cubic-bezier(0.4,0,0.2,1);
+  color: var(--muted);
+  font-size: 10px;
+}
+.panel-toggle:hover { background: rgba(245,245,240,0.05); color: var(--white); }
+main.collapsed .panel-toggle { left: 0px; }
+.panel-toggle .arrow { transition: transform 0.35s; display: inline-block; }
+main.collapsed .panel-toggle .arrow { transform: rotate(180deg); }
+.panel-section-label {
+  font-size: 9px; color: var(--muted); letter-spacing: 0.14em; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.panel-section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+/* Upload zone */
+.upload-zone {
+  border: 1px dashed rgba(245,245,240,0.2);
+  border-radius: 4px; padding: 20px 14px;
+  text-align: center; cursor: pointer;
+  transition: all 0.2s; position: relative;
+}
+.upload-zone:hover, .upload-zone.drag { border-color: var(--red); background: rgba(232,52,26,0.05); }
+.upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.upload-icon { font-size: 20px; margin-bottom: 8px; opacity: 0.5; }
+.upload-label { font-size: 11px; color: var(--muted); line-height: 1.6; }
+.upload-label strong { color: var(--white); display: block; margin-bottom: 4px; }
+.upload-formats { font-size: 10px; color: rgba(245,245,240,0.2); margin-top: 6px; }
+
+/* Or divider */
+.or-divider { display: flex; align-items: center; gap: 10px; font-size: 10px; color: rgba(245,245,240,0.2); }
+.or-divider::before, .or-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+textarea {
+  width: 100%; background: rgba(245,245,240,0.03);
+  border: 1px solid var(--border); border-radius: 4px;
+  padding: 10px 12px; font-size: 12px; color: var(--white);
+  font-family: 'Space Mono', monospace; resize: none;
+  min-height: 100px; line-height: 1.9; outline: none;
+  transition: border-color 0.2s;
+}
+textarea:focus { border-color: rgba(245,245,240,0.25); }
+textarea::placeholder { color: rgba(245,245,240,0.15); }
+
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.field-label { font-size: 9px; color: var(--muted); letter-spacing: 0.1em; margin-bottom: 6px; }
+input[type=number], input[type=text] {
+  width: 100%; background: rgba(245,245,240,0.03);
+  border: 1px solid var(--border); border-radius: 4px;
+  padding: 9px 11px; font-size: 12px; color: var(--white);
+  font-family: 'Space Mono', monospace; outline: none;
+  transition: border-color 0.2s;
+}
+input:focus { border-color: rgba(245,245,240,0.25); }
+
+.launch-btn {
+  width: 100%; padding: 13px;
+  background: var(--red); color: var(--white);
+  border: none; border-radius: 4px;
+  font-family: 'Space Mono', monospace;
+  font-size: 11px; font-weight: 700;
+  letter-spacing: 0.1em; cursor: pointer;
+  transition: all 0.15s; position: relative; overflow: hidden;
+}
+.launch-btn:hover { background: #ff3d1f; transform: translateY(-1px); }
+.launch-btn:active { transform: translateY(0); }
+
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-box {
+  background: rgba(245,245,240,0.03);
+  border: 1px solid var(--border); border-radius: 4px;
+  padding: 10px 12px;
+}
+.stat-box .sv { font-size: 22px; font-weight: 700; color: var(--white); line-height: 1; }
+.stat-box .sk { font-size: 9px; color: var(--muted); letter-spacing: 0.08em; margin-top: 4px; }
+.stat-box.accent .sv { color: var(--red); }
+
+/* Stage */
+.stage {
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  position: relative; padding: 2rem; overflow: hidden;
+}
+
+/* Prize label */
+.prize-pill {
+  position: absolute; top: 1.5rem;
+  font-size: 10px; color: var(--muted);
+  border: 1px solid var(--border);
+  padding: 5px 18px; border-radius: 99px;
+  letter-spacing: 0.1em;
+}
+
+/* Drum */
+.drum-outer {
+  text-align: center;
+  margin-bottom: 2.5rem;
+  position: relative;
+}
+.drum-eyebrow {
+  font-size: 10px; color: var(--muted);
+  letter-spacing: 0.12em; margin-bottom: 1rem;
+  min-height: 16px;
+}
+
+/* The big number / name */
+.drum-display {
+  font-family: 'Noto Serif SC', serif;
+  font-size: clamp(42px, 7vw, 88px);
+  font-weight: 900;
+  color: var(--white);
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  min-height: 1.2em;
+  position: relative;
+  transition: color 0.1s;
+}
+.drum-display.rolling {
+  color: var(--red);
+  animation: glitch 0.12s infinite;
+}
+@keyframes glitch {
+  0%  { transform: translate(0,0) skewX(0deg); }
+  20% { transform: translate(-2px,0) skewX(-1deg); }
+  40% { transform: translate(2px,0) skewX(1deg); }
+  60% { transform: translate(-1px,0) skewX(0deg); }
+  80% { transform: translate(1px,0) skewX(-0.5deg); }
+  100%{ transform: translate(0,0) skewX(0deg); }
+}
+.drum-display.winner {
+  color: var(--white);
+  animation: stamp 0.5s cubic-bezier(0.34,1.56,0.64,1);
+}
+@keyframes stamp { 0%{transform:scale(1.3);opacity:0;}100%{transform:scale(1);opacity:1;} }
+
+/* Red underline on winner */
+.drum-display.winner::after {
+  content: '';
+  display: block;
+  height: 3px;
+  background: var(--red);
+  margin: 8px auto 0;
+  width: 60%;
+  animation: lineIn 0.4s 0.2s ease both;
+}
+@keyframes lineIn { from{width:0;}to{width:60%;} }
+
+/* Spin button */
+.spin-btn {
+  padding: 16px 56px;
+  background: transparent;
+  color: var(--white);
+  border: 1px solid rgba(245,245,240,0.3);
+  border-radius: 4px;
+  font-family: 'Space Mono', monospace;
+  font-size: 12px; letter-spacing: 0.12em;
+  cursor: pointer; transition: all 0.2s;
+  position: relative; overflow: hidden;
+}
+.spin-btn::before {
+  content: '';
+  position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(232,52,26,0.15), transparent);
+  transition: left 0.4s;
+}
+.spin-btn:hover::before { left: 100%; }
+.spin-btn:hover { border-color: var(--red); color: var(--red); }
+.spin-btn:disabled { opacity: 0.25; cursor: not-allowed; }
+.spin-btn.running { border-color: var(--red); color: var(--red); }
+
+/* Winners strip */
+.winners-strip {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  border-top: 1px solid var(--border);
+  padding: 1rem 2rem;
+  background: rgba(10,10,10,0.95);
+  backdrop-filter: blur(12px);
+  max-height: 200px; overflow-y: auto;
+  display: none;
+}
+.ws-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.ws-title { font-size: 9px; color: var(--muted); letter-spacing: 0.12em; }
+.ws-clear { font-size: 9px; color: var(--muted); cursor: pointer; background: none; border: none; font-family: 'Space Mono', monospace; letter-spacing: 0.05em; }
+.ws-clear:hover { color: var(--red); }
+.winners-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.winner-tag {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 14px;
+  border: 1px solid rgba(232,52,26,0.4);
+  border-radius: 2px;
+  font-size: 13px; color: var(--white);
+  animation: tagIn 0.3s ease;
+}
+@keyframes tagIn { from{opacity:0;transform:scale(0.85);}to{opacity:1;transform:scale(1);} }
+.winner-tag .ti { font-size: 9px; color: var(--red); }
+
+/* Confetti */
+#cf { position: fixed; inset: 0; pointer-events: none; z-index: 100; }
+.cfc { position: absolute; pointer-events: none; animation: cff 1.6s ease-out forwards; }
+@keyframes cff { 0%{opacity:1;transform:translateY(-10px) rotate(0) scale(1);}100%{opacity:0;transform:translateY(65vh) rotate(600deg) scale(0.4);} }
+
+@media(max-width:680px){
+  main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .panel { border-right: none; border-bottom: 1px solid var(--border); max-height:42vh; }
+}
+
+/* Organizer badge - center stage */
+.organizer-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 2rem;
+  opacity: 0.75;
+}
+.organizer-label {
+  font-size: 9px;
+  color: var(--muted);
+  letter-spacing: 0.18em;
+}
+.organizer-name {
+  font-family: 'Space Mono', monospace;
+  font-size: clamp(14px, 2vw, 22px);
+  font-weight: 700;
+  color: var(--white);
+  letter-spacing: 0.12em;
+}
+</style>
+</head>
+<body>
+
+<!-- Background SVG - geometric line art matching Outlier aesthetic -->
+<svg id="bg-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      .geo { fill: none; stroke: rgba(245,245,240,0.07); stroke-width: 0.8; }
+      .geo-dot { fill: rgba(245,245,240,0.12); }
+    </style>
+  </defs>
+  <!-- Constellation lines top-right -->
+  <line class="geo" x1="1100" y1="60" x2="1200" y2="120"/>
+  <line class="geo" x1="1200" y1="120" x2="1280" y2="80"/>
+  <line class="geo" x1="1280" y1="80" x2="1350" y2="140"/>
+  <line class="geo" x1="1280" y1="80" x2="1320" y2="30"/>
+  <line class="geo" x1="1200" y1="120" x2="1180" y2="190"/>
+  <circle class="geo-dot" cx="1100" cy="60" r="2"/>
+  <circle class="geo-dot" cx="1200" cy="120" r="3"/>
+  <circle class="geo-dot" cx="1280" cy="80" r="2"/>
+  <circle class="geo-dot" cx="1350" cy="140" r="2"/>
+  <circle class="geo-dot" cx="1320" cy="30" r="1.5"/>
+  <circle class="geo-dot" cx="1180" cy="190" r="2"/>
+  <!-- Topographic lines bottom-left -->
+  <path class="geo" d="M0,700 Q80,680 160,710 Q240,740 320,720 Q400,700 480,730"/>
+  <path class="geo" d="M0,730 Q100,710 200,740 Q300,770 400,750 Q480,735 560,760"/>
+  <path class="geo" d="M0,760 Q120,745 240,770 Q360,795 460,775 Q540,760 620,785"/>
+  <!-- Network graph bottom-right -->
+  <line class="geo" x1="1150" y1="780" x2="1250" y2="820"/>
+  <line class="geo" x1="1250" y1="820" x2="1380" y2="790"/>
+  <line class="geo" x1="1380" y1="790" x2="1440" y2="850"/>
+  <line class="geo" x1="1250" y1="820" x2="1300" y2="870"/>
+  <line class="geo" x1="1300" y1="870" x2="1380" y2="790"/>
+  <line class="geo" x1="1150" y1="780" x2="1100" y2="840"/>
+  <circle class="geo-dot" cx="1150" cy="780" r="3"/>
+  <circle class="geo-dot" cx="1250" cy="820" r="4"/>
+  <circle class="geo-dot" cx="1380" cy="790" r="2.5"/>
+  <circle class="geo-dot" cx="1300" cy="870" r="2"/>
+  <circle class="geo-dot" cx="1100" cy="840" r="2"/>
+  <!-- Large orbit ring center-stage -->
+  <ellipse class="geo" cx="870" cy="450" rx="280" ry="280" stroke-dasharray="4 8"/>
+  <ellipse class="geo" cx="870" cy="450" rx="200" ry="200" stroke-dasharray="2 12" stroke="rgba(232,52,26,0.08)"/>
+  <!-- Pixel grid top-left -->
+  <rect class="geo" x="30" y="100" width="6" height="6"/>
+  <rect class="geo" x="42" y="100" width="6" height="6"/>
+  <rect class="geo" x="54" y="100" width="6" height="6"/>
+  <rect class="geo" x="30" y="112" width="6" height="6" fill="rgba(245,245,240,0.05)"/>
+  <rect class="geo" x="54" y="112" width="6" height="6" fill="rgba(245,245,240,0.05)"/>
+  <rect class="geo" x="30" y="124" width="6" height="6"/>
+  <rect class="geo" x="42" y="124" width="6" height="6"/>
+  <rect class="geo" x="54" y="124" width="6" height="6"/>
+  <!-- Fractal-like triangle -->
+  <polygon class="geo" points="200,600 280,480 360,600"/>
+  <polygon class="geo" points="220,600 280,510 340,600" stroke="rgba(245,245,240,0.05)"/>
+  <!-- Small stars scatter -->
+  <circle class="geo-dot" cx="600" cy="80" r="1"/>
+  <circle class="geo-dot" cx="650" cy="120" r="1.5"/>
+  <circle class="geo-dot" cx="700" cy="60" r="1"/>
+  <circle class="geo-dot" cx="750" cy="100" r="1"/>
+  <circle class="geo-dot" cx="820" cy="75" r="1.5"/>
+  <circle class="geo-dot" cx="50" cy="400" r="1"/>
+  <circle class="geo-dot" cx="90" cy="350" r="1.5"/>
+  <circle class="geo-dot" cx="130" cy="420" r="1"/>
+  <!-- Data viz bars suggestion -->
+  <line class="geo" x1="1380" y1="300" x2="1380" y2="420"/>
+  <line class="geo" x1="1395" y1="330" x2="1395" y2="420"/>
+  <line class="geo" x1="1410" y1="310" x2="1410" y2="420"/>
+  <line class="geo" x1="1425" y1="350" x2="1425" y2="420"/>
+  <line class="geo" x1="1440" y1="280" x2="1440" y2="420"/>
+  <line class="geo" x1="1360" y1="420" x2="1440" y2="420"/>
+</svg>
+
+<div class="app">
+  <header>
+    <div class="brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" style="display:block;">
+  <!-- Body -->
+  <ellipse cx="24" cy="26" rx="9" ry="13" fill="#e8341a"/>
+  <!-- Head -->
+  <ellipse cx="24" cy="13" rx="7" ry="6" fill="#e8341a"/>
+  <!-- Eyes -->
+  <circle cx="21" cy="11" r="1.5" fill="#0a0a0a"/>
+  <circle cx="27" cy="11" r="1.5" fill="#0a0a0a"/>
+  <!-- Antennae -->
+  <line x1="21" y1="9" x2="14" y2="3" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="27" y1="9" x2="34" y2="3" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Left claw arm -->
+  <line x1="16" y1="20" x2="8" y2="17" stroke="#e8341a" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Left claw -->
+  <ellipse cx="6" cy="15" rx="4" ry="2.5" fill="#e8341a" transform="rotate(-20 6 15)"/>
+  <ellipse cx="6" cy="19" rx="3" ry="2" fill="#e8341a" transform="rotate(10 6 19)"/>
+  <!-- Right claw arm -->
+  <line x1="32" y1="20" x2="40" y2="17" stroke="#e8341a" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Right claw -->
+  <ellipse cx="42" cy="15" rx="4" ry="2.5" fill="#e8341a" transform="rotate(20 42 15)"/>
+  <ellipse cx="42" cy="19" rx="3" ry="2" fill="#e8341a" transform="rotate(-10 42 19)"/>
+  <!-- Legs left -->
+  <line x1="17" y1="28" x2="10" y2="32" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="17" y1="32" x2="10" y2="37" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="18" y1="36" x2="12" y2="41" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Legs right -->
+  <line x1="31" y1="28" x2="38" y2="32" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="31" y1="32" x2="38" y2="37" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="30" y1="36" x2="36" y2="41" stroke="#e8341a" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Tail -->
+  <ellipse cx="24" cy="40" rx="6" ry="3" fill="#c0281a"/>
+  <ellipse cx="18" cy="42" rx="4" ry="2" fill="#c0281a" transform="rotate(-15 18 42)"/>
+  <ellipse cx="30" cy="42" rx="4" ry="2" fill="#c0281a" transform="rotate(15 30 42)"/>
+  <!-- Body segments -->
+  <line x1="15" y1="22" x2="33" y2="22" stroke="#c0281a" stroke-width="0.8" opacity="0.6"/>
+  <line x1="15" y1="27" x2="33" y2="27" stroke="#c0281a" stroke-width="0.8" opacity="0.6"/>
+  <line x1="15" y1="32" x2="33" y2="32" stroke="#c0281a" stroke-width="0.8" opacity="0.6"/>
+</svg>
+      <div class="brand-name">OUTLIER · <em>AttraX</em></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:1.5rem;">
+      
+      <div class="tagline">We engineer the UNNECESSARY</div>
+    </div>
+  </header>
+
+  <main id="main-layout">
+    <button class="panel-toggle" id="panel-toggle" onclick="togglePanel()">
+      <span class="arrow">‹</span>
+    </button>
+    <!-- Control Panel -->
+    <div class="panel">
+      <div>
+        <div class="panel-section-label">上传名单</div>
+        <div class="upload-zone" id="upload-zone">
+          <input type="file" id="file-input" accept=".txt,.csv,.xlsx,.xls" onchange="handleFile(this)">
+          <div class="upload-icon">↑</div>
+          <div class="upload-label">
+            <strong>拖入或点击上传</strong>
+            支持 TXT / CSV / Excel
+          </div>
+          <div class="upload-formats">每行一个姓名 · 自动提取</div>
+        </div>
+      </div>
+
+      <div class="or-divider">或手动输入</div>
+
+      <div>
+        <textarea id="names" placeholder="张三&#10;李四&#10;王五&#10;..."></textarea>
+      </div>
+
+      <div class="row2">
+        <div>
+          <div class="field-label">抽取人数</div>
+          <input type="number" id="n-win" value="1" min="1" max="50">
+        </div>
+        <div>
+          <div class="field-label">奖项名称</div>
+          <input type="text" id="prize" value="神秘大奖">
+        </div>
+      </div>
+
+      <button class="launch-btn" onclick="launch()">CONFIRM → START</button>
+
+      <div>
+        <div class="panel-section-label">数据</div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="sv" id="s-total">—</div>
+            <div class="sk">TOTAL</div>
+          </div>
+          <div class="stat-box accent">
+            <div class="sv" id="s-won">—</div>
+            <div class="sk">WINNERS</div>
+          </div>
+          <div class="stat-box">
+            <div class="sv" id="s-left">—</div>
+            <div class="sk">REMAINING</div>
+          </div>
+          <div class="stat-box">
+            <div class="sv" id="s-prize" style="font-size:13px;padding-top:4px;">—</div>
+            <div class="sk">PRIZE</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stage -->
+    <div class="stage">
+      <div class="prize-pill" id="prize-pill">设置名单后开始</div>
+
+      <div class="drum-outer">
+        <div class="drum-eyebrow" id="drum-eye">// WAITING FOR INPUT</div>
+        <div class="drum-display" id="drum">OUTLIER</div>
+      </div>
+
+
+      <!-- 主办方标识 - 居中显示，比名字小 -->
+      <div class="organizer-badge">
+        <span class="organizer-label">HOSTED BY</span>
+        <span class="organizer-name">AttraX</span>
+      </div>
+      <button class="spin-btn" id="spin-btn" onclick="spin()" disabled>⚡ 开始抽奖</button>
+
+      <!-- Winners strip -->
+      <div class="winners-strip" id="winners-strip">
+        <div class="ws-header">
+          <div class="ws-title">// 获奖名单</div>
+          <button class="ws-clear" onclick="clearAll()">CLEAR ALL</button>
+        </div>
+        <div class="winners-row" id="winners-row"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="cf"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+var pool = [], winners = [], running = false, timer = null;
+
+// Drag & drop
+var uz = document.getElementById('upload-zone');
+uz.addEventListener('dragover', function(e){ e.preventDefault(); uz.classList.add('drag'); });
+uz.addEventListener('dragleave', function(){ uz.classList.remove('drag'); });
+uz.addEventListener('drop', function(e){
+  e.preventDefault(); uz.classList.remove('drag');
+  var f = e.dataTransfer.files[0];
+  if (f) processFile(f);
+});
+
+function handleFile(input) {
+  if (input.files[0]) processFile(input.files[0]);
+}
+
+function processFile(file) {
+  var name = file.name.toLowerCase();
+  if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var wb = XLSX.read(e.target.result, {type:'binary'});
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var data = XLSX.utils.sheet_to_json(ws, {header:1});
+      var names = [];
+      data.forEach(function(row){
+        row.forEach(function(cell){
+          if (cell && typeof cell === 'string' && cell.trim()) names.push(cell.trim());
+          else if (cell && typeof cell === 'number') names.push(String(cell));
+        });
+      });
+      setNames(names);
+    };
+    reader.readAsBinaryString(file);
+  } else {
+    var reader2 = new FileReader();
+    reader2.onload = function(e) {
+      var lines = e.target.result.split(/\r?\n|,|;/)
+        .map(function(x){ return x.trim(); })
+        .filter(Boolean);
+      setNames(lines);
+    };
+    reader2.readAsText(file, 'UTF-8');
+  }
+}
+
+function setNames(arr) {
+  document.getElementById('names').value = arr.join('\n');
+  document.getElementById('s-total').textContent = arr.length;
+  showToast('已读取 ' + arr.length + ' 位参与者');
+}
+
+function getNames() {
+  return document.getElementById('names').value
+    .split('\n').map(function(x){ return x.trim(); }).filter(Boolean);
+}
+
+document.getElementById('names').addEventListener('input', function(){
+  var n = getNames().length;
+  document.getElementById('s-total').textContent = n || '—';
+});
+
+function launch() {
+  var raw = getNames();
+  if (!raw.length) { showToast('请先输入或上传名单'); return; }
+  pool = raw; winners = [];
+  document.getElementById('winners-row').innerHTML = '';
+  document.getElementById('winners-strip').style.display = 'none';
+  document.getElementById('drum').textContent = '？？？';
+  document.getElementById('drum').className = 'drum-display';
+  document.getElementById('drum-eye').textContent = '// READY — SIGNAL ARMED';
+  var p = document.getElementById('prize').value || '神秘大奖';
+  document.getElementById('prize-pill').textContent = p;
+  document.getElementById('spin-btn').disabled = false;
+  document.getElementById('spin-btn').textContent = '⚡ 开始抽奖';
+  updateStats();
+}
+
+function updateStats() {
+  var left = pool.filter(function(p){ return winners.indexOf(p) === -1; }).length;
+  document.getElementById('s-total').textContent = pool.length;
+  document.getElementById('s-won').textContent = winners.length;
+  document.getElementById('s-left').textContent = left;
+  document.getElementById('s-prize').textContent = document.getElementById('prize').value || '神秘大奖';
+}
+
+function spin() {
+  if (running || !pool.length) return;
+  var nw = parseInt(document.getElementById('n-win').value) || 1;
+  var available = pool.filter(function(p){ return winners.indexOf(p) === -1; });
+  if (available.length < nw) { showToast('剩余人数不足'); return; }
+
+  running = true;
+  var btn = document.getElementById('spin-btn');
+  var drum = document.getElementById('drum');
+  btn.disabled = true; btn.classList.add('running'); btn.textContent = 'SCANNING...';
+  drum.className = 'drum-display rolling';
+  document.getElementById('drum-eye').textContent = '// SIGNAL SCANNING...';
+
+  var elapsed = 0, duration = 2600, interval = 80;
+  timer = setInterval(function(){
+    elapsed += interval;
+    drum.textContent = available[Math.floor(Math.random() * available.length)];
+    // speed up at end
+    if (elapsed > duration - 400) interval = 140;
+    if (elapsed >= duration) {
+      clearInterval(timer);
+      var chosen = [], av2 = available.slice();
+      for (var i = 0; i < nw; i++) {
+        var idx = Math.floor(Math.random() * av2.length);
+        chosen.push(av2[idx]); av2.splice(idx, 1);
+      }
+      chosen.forEach(function(c){ winners.push(c); });
+      drum.className = 'drum-display winner';
+      drum.textContent = nw === 1 ? chosen[0] : chosen.join('  ·  ');
+      document.getElementById('drum-eye').textContent = '// 🎉 WINNER CONFIRMED';
+      addChips(chosen);
+      doConfetti();
+      updateStats();
+      running = false;
+      btn.disabled = false; btn.classList.remove('running');
+      btn.textContent = '⚡ 再抽一次';
+    }
+  }, interval);
+}
+
+function addChips(chosen) {
+  var row = document.getElementById('winners-row');
+  var strip = document.getElementById('winners-strip');
+  strip.style.display = 'block';
+  chosen.forEach(function(name){
+    var tag = document.createElement('div');
+    tag.className = 'winner-tag';
+    tag.innerHTML = '<span class="ti">#' + winners.length + '</span><span>' + name + '</span>';
+    row.appendChild(tag);
+  });
+}
+
+function clearAll() {
+  winners = [];
+  document.getElementById('winners-row').innerHTML = '';
+  document.getElementById('winners-strip').style.display = 'none';
+  document.getElementById('drum').textContent = '？？？';
+  document.getElementById('drum').className = 'drum-display';
+  document.getElementById('drum-eye').textContent = '// READY — SIGNAL ARMED';
+  document.getElementById('spin-btn').textContent = '⚡ 开始抽奖';
+  updateStats();
+}
+
+function doConfetti() {
+  var c = document.getElementById('cf');
+  var cols = ['#e8341a','#f5f5f0','#ff6b6b','rgba(245,245,240,0.6)'];
+  for (var i = 0; i < 70; i++) {
+    var el = document.createElement('div');
+    el.className = 'cfc';
+    el.style.cssText = [
+      'left:'+(15+Math.random()*70)+'%',
+      'top:35%',
+      'width:'+(5+Math.random()*6)+'px',
+      'height:'+(5+Math.random()*6)+'px',
+      'background:'+cols[Math.floor(Math.random()*cols.length)],
+      'border-radius:'+(Math.random()>0.5?'50%':'2px'),
+      'animation-delay:'+(Math.random()*0.6)+'s',
+      'animation-duration:'+(1.2+Math.random()*0.8)+'s'
+    ].join(';');
+    c.appendChild(el);
+    setTimeout((function(e){return function(){e.remove();};})(el), 3000);
+  }
+}
+
+function togglePanel() {
+  var m = document.getElementById('main-layout');
+  m.classList.toggle('collapsed');
+}
+
+function showToast(msg) {
+  var t = document.createElement('div');
+  t.style.cssText = 'position:fixed;bottom:2rem;left:50%;transform:translateX(-50%);background:rgba(245,245,240,0.1);backdrop-filter:blur(10px);border:1px solid rgba(245,245,240,0.15);padding:10px 20px;border-radius:4px;font-size:12px;color:#f5f5f0;z-index:200;letter-spacing:0.05em;transition:opacity 0.3s;';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(function(){ t.style.opacity='0'; setTimeout(function(){ t.remove(); }, 300); }, 2200);
+}
+</script>
+</body>
+</html>
